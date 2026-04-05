@@ -21,15 +21,23 @@ void searchVehicle();
 void processExit();
 void deleteRecord();
 int plateExists(char plate[]);
+void updateSlots();
+int getBikeSlot();
+int getCarSlot();
 
 int main()
 {
     int choice;
 
+    updateSlots();
+
     while (1)
     {
         printf("\n===== Parking Lot Management System =====\n");
-        printf("1. Add Vehicle Entry\n");
+        printf("Available Car Slots: %d\n", carSlots);
+        printf("Available Bike Slots: %d\n", bikeSlots);
+
+        printf("\n1. Add Vehicle Entry\n");
         printf("2. Display All Vehicles\n");
         printf("3. Search Vehicle\n");
         printf("4. Process Exit\n");
@@ -39,8 +47,7 @@ int main()
         printf("Enter your choice: ");
         scanf("%d", &choice);
 
-        while (getchar() != '\n')
-            ;
+        while (getchar() != '\n');
 
         switch (choice)
         {
@@ -69,7 +76,79 @@ int main()
     }
 }
 
-// Check duplicate plate number
+void updateSlots()
+{
+    struct Vehicle v;
+    FILE *fp = fopen("parking.txt", "rb");
+
+    bikeSlots = 25;
+    carSlots = 15;
+
+    if (fp == NULL)
+        return;
+
+    while (fread(&v, sizeof(v), 1, fp))
+    {
+        if (strcmp(v.type, "Bike") == 0)
+            bikeSlots--;
+        else if (strcmp(v.type, "Car") == 0)
+            carSlots--;
+    }
+
+    fclose(fp);
+}
+
+int getBikeSlot()
+{
+    int used[26] = {0};
+    struct Vehicle v;
+
+    FILE *fp = fopen("parking.txt", "rb");
+
+    if (fp != NULL)
+    {
+        while (fread(&v, sizeof(v), 1, fp))
+        {
+            if (strcmp(v.type, "Bike") == 0)
+                used[v.slot] = 1;
+        }
+        fclose(fp);
+    }
+
+    for (int i = 1; i <= 25; i++)
+    {
+        if (!used[i])
+            return i;
+    }
+
+    return -1;
+}
+
+int getCarSlot()
+{
+    int used[16] = {0};
+    struct Vehicle v;
+
+    FILE *fp = fopen("parking.txt", "rb");
+
+    if (fp != NULL)
+    {
+        while (fread(&v, sizeof(v), 1, fp))
+        {
+            if (strcmp(v.type, "Car") == 0)
+                used[v.slot] = 1;
+        }
+        fclose(fp);
+    }
+
+    for (int i = 1; i <= 15; i++)
+    {
+        if (!used[i])
+            return i;
+    }
+
+    return -1;
+}
 
 int plateExists(char plate[])
 {
@@ -92,8 +171,6 @@ int plateExists(char plate[])
     return 0;
 }
 
-// Add vehicle
-
 void addVehicle()
 {
     struct Vehicle v;
@@ -105,33 +182,36 @@ void addVehicle()
         return;
     }
 
-    printf("\nAvailable Car Slots: %d\n", carSlots);
-    printf("Available Bike Slots: %d\n", bikeSlots);
-
     printf("\nEnter vehicle type (Car/Bike): ");
     fgets(v.type, sizeof(v.type), stdin);
     v.type[strcspn(v.type, "\n")] = 0;
 
     if (strcmp(v.type, "Bike") == 0)
     {
-        if (bikeSlots <= 0)
+        int slot = getBikeSlot();
+
+        if (slot == -1)
         {
             printf("No bike slots available!\n");
             fclose(fp);
             return;
         }
-        v.slot = bikeSlots;
+
+        v.slot = slot;
         bikeSlots--;
     }
     else if (strcmp(v.type, "Car") == 0)
     {
-        if (carSlots <= 0)
+        int slot = getCarSlot();
+
+        if (slot == -1)
         {
             printf("No car slots available!\n");
             fclose(fp);
             return;
         }
-        v.slot = carSlots;
+
+        v.slot = slot;
         carSlots--;
     }
     else
@@ -147,7 +227,7 @@ void addVehicle()
 
     if (plateExists(v.plate))
     {
-        printf("Vehicle with this plate number is already parked!\n");
+        printf("Vehicle already parked!\n");
         fclose(fp);
         return;
     }
@@ -165,8 +245,6 @@ void addVehicle()
     printf("Assigned Slot Number: %d\n", v.slot);
 }
 
-// Display vehicles
-
 void displayVehicles()
 {
     struct Vehicle v;
@@ -176,7 +254,7 @@ void displayVehicles()
 
     if (fp == NULL)
     {
-        printf("\nNo vehicles are currently parked.\n");
+        printf("\nNo vehicles parked.\n");
         return;
     }
 
@@ -195,14 +273,12 @@ void displayVehicles()
     }
 
     if (count == 0)
-        printf("\nNo vehicles are currently parked.\n");
+        printf("\nNo vehicles parked.\n");
     else
-        printf("\nTotal Vehicles Parked: %d\n", count);
+        printf("\nTotal Vehicles: %d\n", count);
 
     fclose(fp);
 }
-
-// Search vehicle
 
 void searchVehicle()
 {
@@ -218,7 +294,7 @@ void searchVehicle()
         return;
     }
 
-    printf("Enter plate number to search: ");
+    printf("Enter plate number: ");
     scanf("%s", plate);
 
     while (fread(&v, sizeof(v), 1, fp))
@@ -241,13 +317,12 @@ void searchVehicle()
     fclose(fp);
 }
 
-// Process exit
-
 void processExit()
 {
     struct Vehicle v;
     char plate[20];
     int found = 0;
+    char payment;
 
     FILE *fp = fopen("parking.txt", "rb");
     FILE *temp = fopen("temp.txt", "wb");
@@ -268,25 +343,47 @@ void processExit()
             found = 1;
 
             time_t exitTime = time(NULL);
-
             double duration = difftime(exitTime, v.entryTime);
             double hours = duration / 3600;
 
             double fee;
 
             if (strcmp(v.type, "Bike") == 0)
+            {
                 fee = hours * 20;
+                if (fee < 20)
+                    fee = 20;
+            }
             else
+            {
                 fee = hours * 40;
+                if (fee < 40)
+                    fee = 40;
+            }
 
             printf("\nVehicle Found!\n");
+            printf("Entry Time: %s", ctime(&v.entryTime));
+            printf("Exit Time: %s", ctime(&exitTime));
             printf("Parking Duration: %.2f hours\n", hours);
             printf("Total Fee: Rs. %.2f\n", fee);
 
-            if (strcmp(v.type, "Bike") == 0)
-                bikeSlots++;
+            printf("Payment received? (y/n): ");
+            scanf(" %c", &payment);
+
+            if (payment == 'y' || payment == 'Y')
+            {
+                printf("Vehicle exit successful.\n");
+
+                if (strcmp(v.type, "Bike") == 0)
+                    bikeSlots++;
+                else
+                    carSlots++;
+            }
             else
-                carSlots++;
+            {
+                printf("Payment pending. Vehicle cannot exit.\n");
+                fwrite(&v, sizeof(v), 1, temp);
+            }
         }
         else
         {
@@ -303,8 +400,6 @@ void processExit()
     if (!found)
         printf("Record not found!\n");
 }
-
-// Delete record
 
 void deleteRecord()
 {
